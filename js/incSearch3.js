@@ -71,6 +71,7 @@ IncSearch.ViewBase.prototype = {
     this.checkLoopTimer = null;
     this.oldInput = null;
     this.matchList = null;
+    this._searchTextCache = null;
     this.setOptions(arguments[3] || {});
 
     this.nowPage = 0;
@@ -78,6 +79,10 @@ IncSearch.ViewBase.prototype = {
 
     // check loop start
     this.checkLoop();
+
+    // run the change check immediately when the input changes,
+    // instead of waiting for the next polling interval
+    IncSearch._addEvent(this.input, 'input', this._bind(this.checkLoop));
   },
 
   // options
@@ -328,14 +333,51 @@ IncSearch.ViewBase.prototype = {
   search: function(patternList) {
     patternList = patternList || this.oldInput;
 
+    if (!this._searchTextCache) {
+      this.buildSearchTextCache();
+    }
+
+    var patterns = [];
+    for (var j = 0, plen = patternList.length; j < plen; j++) {
+      patterns.push(this.ignoreCase ? patternList[j].toLowerCase() : patternList[j]);
+    }
+
     this.matchList = [];
 
-    for (var i = 0, len = this.searchValues.length; i < len; i++) {
-      if (this.isMatch(this.searchValues[i], patternList)) {
+    for (var i = 0, len = this._searchTextCache.length; i < len; i++) {
+      var text = this._searchTextCache[i];
+      var matched = true;
+      for (var k = 0, klen = patterns.length; k < klen; k++) {
+        if (text.indexOf(patterns[k]) == -1) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
         this.matchList.push(i);
       }
     }
     return this.matchList.length;
+  },
+
+  // The text of one searchValues entry that patterns are matched
+  // against. Each view overrides this to return the same text its
+  // isMatch() used to build on every search.
+  getSearchText: function(value) {
+    return value;
+  },
+
+  // Precompute the match text of every entry once (joined and, when
+  // ignoreCase is on, lowercased), so a keystroke search is a plain
+  // indexOf scan. The previous search() path re-joined and
+  // re-lowercased the whole data set on every keystroke.
+  buildSearchTextCache: function() {
+    var cache = new Array(this.searchValues.length);
+    for (var i = 0, len = this.searchValues.length; i < len; i++) {
+      var text = this.getSearchText(this.searchValues[i]);
+      cache[i] = this.ignoreCase ? text.toLowerCase() : text;
+    }
+    this._searchTextCache = cache;
   },
 
   createElement: function(value, patternList, tagName, highlight) {
@@ -483,6 +525,10 @@ IncSearch.ViewTable.prototype.isMatch = function(valueArray, patternList) {
   return true;
 };
 
+IncSearch.ViewTable.prototype.getSearchText = function(valueArray) {
+  return valueArray.join("\n");
+};
+
 IncSearch.ViewTable.prototype.createLineElement = function(index, patternList) {
 
   var text = ['<tr>'];
@@ -510,6 +556,10 @@ IncSearch.ViewBookmark.prototype.isMatch = function(post, patternList) {
     }
   }
   return true;
+};
+
+IncSearch.ViewBookmark.prototype.getSearchText = function(post) {
+  return this.createValue(post);
 };
 
 IncSearch.ViewBookmark.prototype.createLineElement = function(index, patternList) {
